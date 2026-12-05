@@ -1,7 +1,10 @@
 // Word Wyrm — the entrypoint that hands the game in.
 //
 // The game itself is plain static files under game/ (index.html plus ES
-// modules, no libraries, no network requests). This program copies game/ and
+// modules, no libraries, no network requests). The wordplay at its heart is a
+// chain: each word starts with the last letter of the word before it, every
+// word carries a category clue, and correct letters in a row build a streak
+// that multiplies the letter points. This program copies game/ and
 // screenshots/ into the output directory, then asks the vendored make.fun
 // library to build dossier.json there — the summary the judge reads (cover
 // screenshot, source outline, rules and controls).

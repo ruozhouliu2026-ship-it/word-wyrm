@@ -2,8 +2,12 @@
 // tiles, the rocks, the round clock, the score and the hearts. step() advances real time
 // and moves the wyrm one cell per tick, returning what happened as bit flags, so the caller
 // can react without the world knowing about screens or sound.
-import { CLOCK, DECOYS, GRID, LIVES, ROUND_WORDS, SCORE, STAR_EVERY_SECONDS, WYRM } from './config.js';
-import { decoyLetter, pickRoundWords } from './words.js';
+//
+// The round is a word chain: each word after the first starts with the last letter of
+// the word before it, and every word carries a category clue. Correct letters in a row
+// build a streak that multiplies the letter points; a wrong letter breaks the streak.
+import { CLOCK, DECOYS, GRID, LIVES, ROUND_WORDS, SCORE, STAR_EVERY_SECONDS, STREAK, WYRM } from './config.js';
+import { decoyLetter, pickChainWords } from './words.js';
 
 export const EVENT_LETTER = 1;
 export const EVENT_WRONG = 2;
@@ -29,9 +33,11 @@ export function createWorld(random) {
     tiles: [],
     rocks: [],
     words: [],
+    clues: [],
     wordIndex: 0,
     letterIndex: 0,
     score: 0,
+    streak: 0,
     lives: LIVES,
     timeLeft: CLOCK.start,
     wordsDone: 0,
@@ -40,12 +46,29 @@ export function createWorld(random) {
     starTimer: STAR_EVERY_SECONDS,
     flash: 0,
     floats: [],
+    banner: null,
     won: false,
     over: false,
   };
 
   function currentWord() {
     return state.words[state.wordIndex] ?? '';
+  }
+
+  function currentClue() {
+    return state.clues[state.wordIndex] ?? '';
+  }
+
+  /** The chain so far, as the HUD shows it: CAT -> TIGER -> RIVER. */
+  function chainText() {
+    return state.words.slice(0, state.wordIndex + 1).join(' → ');
+  }
+
+  /** The streak's points multiplier: x1, x2 from 5 in a row, x3 from 10. */
+  function streakMultiplier() {
+    if (state.streak >= STREAK.tripleAt) return 3;
+    if (state.streak >= STREAK.doubleAt) return 2;
+    return 1;
   }
 
   function nextLetter() {
@@ -100,10 +123,13 @@ export function createWorld(random) {
     state.pendingDir = null;
     state.tiles = [];
     state.rocks = [];
-    state.words = pickRoundWords(random, ROUND_WORDS);
+    const chain = pickChainWords(random, ROUND_WORDS);
+    state.words = chain.map((entry) => entry.word);
+    state.clues = chain.map((entry) => entry.clue);
     state.wordIndex = 0;
     state.letterIndex = 0;
     state.score = 0;
+    state.streak = 0;
     state.lives = LIVES;
     state.timeLeft = CLOCK.start;
     state.wordsDone = 0;
@@ -112,6 +138,7 @@ export function createWorld(random) {
     state.starTimer = STAR_EVERY_SECONDS;
     state.flash = 0;
     state.floats = [];
+    state.banner = null;
     state.won = false;
     state.over = false;
     placeWordTiles();
@@ -142,6 +169,14 @@ export function createWorld(random) {
     state.timeLeft = Math.min(CLOCK.start, state.timeLeft + CLOCK.wordBonus);
     state.wordsDone += 1;
     state.floats.push({ x: cell.x, y: cell.y - 1, text: `${word}! +${bonus}`, life: 1.4, color: '#ffd94d' });
+    const link = state.wordIndex > 0
+      ? `${state.words[state.wordIndex - 1].slice(-1)} → ${word[0]}`
+      : 'FIRST WORD';
+    state.banner = {
+      word,
+      sub: `CHAIN ${link}  ·  +${bonus} BONUS`,
+      life: 1.8,
+    };
     events |= EVENT_WORD;
     state.wordIndex += 1;
     state.letterIndex = 0;
@@ -149,6 +184,10 @@ export function createWorld(random) {
     if (state.wordIndex >= state.words.length) {
       state.won = true;
       state.score += Math.round(state.timeLeft) * 2;
+      // The win panel announces the round; a banner or floats behind it would
+      // show through the panel.
+      state.banner = null;
+      state.floats = [];
       return events | EVENT_WIN;
     }
     if (state.wordIndex === 2) placeRocks(2);
@@ -158,8 +197,10 @@ export function createWorld(random) {
   }
 
   function eatNextLetter(events, cell) {
-    state.score += SCORE.letter;
-    state.floats.push({ x: cell.x, y: cell.y, text: `+${SCORE.letter}`, life: 1, color: '#8be04e' });
+    state.streak += 1;
+    const points = SCORE.letter * streakMultiplier();
+    state.score += points;
+    state.floats.push({ x: cell.x, y: cell.y, text: `+${points}`, life: 1, color: '#8be04e' });
     state.letterIndex += 1;
     events |= EVENT_LETTER;
     if (state.letterIndex >= currentWord().length) return finishWord(events, cell);
@@ -214,14 +255,17 @@ export function createWorld(random) {
       state.score += SCORE.star;
       state.floats.push({ x: next.x, y: next.y, text: `★ +${SCORE.star}`, life: 1, color: '#ff7ad9' });
       events |= EVENT_STAR;
+      state.streak += 1;
       state.letterIndex += 1;
       if (state.letterIndex >= currentWord().length) return finishWord(events, next);
       state.tiles = state.tiles.filter((t) => t.kind !== KIND_NEXT);
       placeTile(nextLetter(), KIND_NEXT);
       return events;
     }
-    // A decoy: the wrong letter costs a heart and a little score, and the wyrm shrinks.
+    // A decoy: the wrong letter costs a heart and a little score, breaks the streak,
+    // and the wyrm shrinks.
     state.score = Math.max(0, state.score - SCORE.wrongPenalty);
+    state.streak = 0;
     state.floats.push({ x: next.x, y: next.y, text: `−${SCORE.wrongPenalty}`, life: 1, color: '#ff5d4d' });
     if (state.snake.length > WYRM.startLength) state.snake.pop();
     state.snake.pop();
@@ -245,6 +289,10 @@ export function createWorld(random) {
       return EVENT_OVER;
     }
     if (state.flash > 0) state.flash = Math.max(0, state.flash - dt * 2);
+    if (state.banner) {
+      state.banner.life -= dt;
+      if (state.banner.life <= 0) state.banner = null;
+    }
     for (const float of state.floats) float.life -= dt;
     state.floats = state.floats.filter((float) => float.life > 0);
 
@@ -263,5 +311,5 @@ export function createWorld(random) {
   }
 
   reset();
-  return { state, reset, step, currentWord, nextLetter };
+  return { state, reset, step, currentWord, currentClue, chainText, streakMultiplier };
 }

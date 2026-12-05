@@ -2,8 +2,8 @@
 // steps, and the renderer paints what is there. The game moves between five screens:
 // title, play, paused, game over and win.
 //
-// ?seed=N fixes the word draw and the tile pattern. ?shot=start|play|end (with &seed=N)
-// stages that scene instead of running the loop, paints it twice and sets
+// ?seed=N fixes the word draw and the tile pattern. ?shot=start|play|late|end (with
+// &seed=N) stages that scene instead of running the loop, paints it twice and sets
 // window.__shotReady for a screenshot.
 import { BEST_KEY, LIVES, STEP } from './config.js';
 import { createRandom } from './random.js';

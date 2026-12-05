@@ -159,11 +159,18 @@ export function createRenderer(canvas) {
     ctx.fillText('a snake that spells', 40, 84);
 
     const word = state.words[state.wordIndex] ?? '';
+    const clue = state.clues ? state.clues[state.wordIndex] ?? '' : '';
     const slot = 52;
     const gap = 8;
     const total = word.length * slot + (word.length - 1) * gap;
     let x = (FIELD.width - total) / 2;
     const y = 34;
+    if (clue) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = PALETTE.gold;
+      ctx.font = `700 15px ${FONT}`;
+      ctx.fillText(`CLUE: ${clue}`, FIELD.width / 2, y - 8);
+    }
     for (let i = 0; i < word.length; i += 1) {
       const done = i < state.letterIndex;
       const current = i === state.letterIndex;
@@ -187,10 +194,29 @@ export function createRenderer(canvas) {
     ctx.font = `700 14px ${FONT}`;
     ctx.fillText(`WORD ${Math.min(state.wordIndex + 1, state.words.length)} OF ${state.words.length}`, FIELD.width / 2, y + slot + 22);
 
+    // The chain so far, under the title: CAT → TIGER → RIVER. A long chain is
+    // shortened in the middle so it never runs into the WORD n OF 6 label.
+    const chainWords = state.words.slice(0, state.wordIndex + 1);
+    const chain = chainWords.length <= 3
+      ? chainWords.join(' → ')
+      : `${chainWords[0]} → … → ${chainWords.slice(-2).join(' → ')}`;
+    if (chain) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = PALETTE.gold;
+      ctx.font = `700 18px ${FONT}`;
+      ctx.fillText(`CHAIN  ${chain}`, 40, 122);
+    }
+
     ctx.textAlign = 'right';
     ctx.fillStyle = PALETTE.text;
     ctx.font = `900 30px ${FONT}`;
     ctx.fillText(`SCORE ${state.score}`, FIELD.width - 40, 56);
+    if (state.streak >= 2) {
+      const mult = state.streak >= 10 ? 3 : state.streak >= 5 ? 2 : 1;
+      ctx.fillStyle = PALETTE.gold;
+      ctx.font = `900 20px ${FONT}`;
+      ctx.fillText(`STREAK ${state.streak}  ×${mult}`, FIELD.width - 40, 140);
+    }
     ctx.font = `400 20px ${FONT}`;
     ctx.fillStyle = PALETTE.danger;
     ctx.fillText('♥'.repeat(state.lives) + '♡'.repeat(Math.max(0, 3 - state.lives)), FIELD.width - 40, 86);
@@ -216,6 +242,27 @@ export function createRenderer(canvas) {
     ctx.stroke();
   }
 
+  function drawBanner(state) {
+    const banner = state.banner;
+    if (!banner) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, banner.life * 1.6);
+    ctx.fillStyle = 'rgba(10, 18, 12, 0.88)';
+    roundRect(ctx, FIELD.width / 2 - 330, 330, 660, 110, 16);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.gold;
+    ctx.font = `900 44px ${SERIF}`;
+    ctx.fillText(`${banner.word}!`, FIELD.width / 2, 382);
+    ctx.fillStyle = PALETTE.text;
+    ctx.font = `700 20px ${FONT}`;
+    ctx.fillText(banner.sub, FIELD.width / 2, 416);
+    ctx.restore();
+  }
+
   function drawTitle(state, best) {
     panel(240, 130, 800, 540);
     ctx.textAlign = 'center';
@@ -224,23 +271,25 @@ export function createRenderer(canvas) {
     ctx.fillText('WORD WYRM', FIELD.width / 2, 230);
     ctx.fillStyle = PALETTE.gold;
     ctx.font = `400 26px ${FONT}`;
-    ctx.fillText('A snake that spells — eat the letters in order!', FIELD.width / 2, 272);
+    ctx.fillText('Chain the words! Each word starts with the last letter of the last.', FIELD.width / 2, 272);
     ctx.fillStyle = PALETTE.text;
-    ctx.font = `400 22px ${FONT}`;
+    ctx.font = `400 21px ${FONT}`;
     const lines = [
       'Steer the wyrm with ARROW KEYS or WASD — or click ahead of it to turn.',
       'Eat the GOLD letter next: it spells your word, one letter at a time.',
-      'A grey letter is the WRONG one: it costs a heart and 15 points.',
+      'The CLUE above the word tells you what kind of word it is: ANIMAL, FRUIT …',
+      'Correct letters in a row build a STREAK: ×2 from 5, ×3 from 10.',
+      'A grey letter is WRONG: it breaks the streak and costs a heart and 15 points.',
       'Pink ★ spells a letter free. Rocks appear from word 3 — don’t bite them.',
-      'Spell all 6 words before the clock runs out. 3 hearts. No mercy, much fun.',
+      'Spell all 6 chained words before the clock runs out. 3 hearts.',
     ];
-    lines.forEach((line, i) => ctx.fillText(line, FIELD.width / 2, 330 + i * 34));
+    lines.forEach((line, i) => ctx.fillText(line, FIELD.width / 2, 322 + i * 32));
     ctx.fillStyle = PALETTE.muted;
     ctx.font = `700 18px ${FONT}`;
-    ctx.fillText('SPACE or CLICK to play  •  P to pause', FIELD.width / 2, 550);
+    ctx.fillText('SPACE or CLICK to play  •  P to pause', FIELD.width / 2, 566);
     if (best > 0) {
       ctx.fillStyle = PALETTE.gold;
-      ctx.fillText(`BEST SCORE ${best}`, FIELD.width / 2, 590);
+      ctx.fillText(`BEST SCORE ${best}`, FIELD.width / 2, 600);
     }
     void state;
   }
@@ -264,7 +313,7 @@ export function createRenderer(canvas) {
     ctx.fillText(won ? 'YOU SPELLED THEM ALL!' : reason === 'time' ? 'TIME’S UP!' : 'OUT OF HEARTS!', FIELD.width / 2, 260);
     ctx.fillStyle = PALETTE.text;
     ctx.font = `400 26px ${FONT}`;
-    const spelled = state.words.slice(0, state.wordsDone).join('  •  ');
+    const spelled = state.words.slice(0, state.wordsDone).join(' → ');
     ctx.fillText(won ? 'Every word, letter by letter:' : `You spelled ${state.wordsDone} of ${state.words.length} words:`, FIELD.width / 2, 320);
     ctx.font = `900 30px ${FONT}`;
     ctx.fillStyle = PALETTE.wyrmHead;
@@ -285,6 +334,7 @@ export function createRenderer(canvas) {
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     drawBoard(state);
     drawHud(state);
+    drawBanner(state);
     if (state.flash > 0) {
       ctx.fillStyle = `rgba(255, 60, 40, ${state.flash * 0.22})`;
       ctx.fillRect(0, 0, FIELD.width, FIELD.height);

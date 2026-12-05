@@ -13,7 +13,7 @@ export const STEP = 1 / 60;
 export const WYRM = {
   startLength: 3,
   /** Seconds between moves at the first word; it quickens as words are spelled. */
-  tickStart: 0.19,
+  tickStart: 0.2,
   tickMin: 0.11,
   tickPerWord: 0.012,
 };
@@ -34,6 +34,13 @@ export const SCORE = {
   star: 25,
   /** Wrong letter: the points lost, on top of the heart. */
   wrongPenalty: 15,
+};
+
+/** Streak scoring: consecutive correct letters multiply the letter points. */
+export const STREAK = {
+  /** Streak length at which letter points double, then triple. */
+  doubleAt: 5,
+  tripleAt: 10,
 };
 
 /** How many decoy letters sit on the grid beside the next needed one. */
